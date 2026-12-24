@@ -127,12 +127,34 @@ class Guidance(ABC):
         )  # Optional guidance interrupt objects that can be used to switch to the next guidance law.
 
     @staticmethod
-    def central_angle(missile: GuidableObj, target: MovableObj) -> NDArray:
-        return np.arccos(np.clip(np.dot(missile.pos_norm, target.pos_norm), -1, 1))
+    def central_angle(missile: GuidableObj, target: MovableObj, reference_planet: Planet | None = None) -> NDArray:
+        if reference_planet is None:
+            missile_position = missile.position
+            target_position = target.position
+        else:
+            missile_position = missile.position - reference_planet.position
+            target_position = target.position - reference_planet.position
+        missile_norm = np.linalg.norm(missile_position)
+        target_norm = np.linalg.norm(target_position)
+        if missile_norm < 1e-8 or target_norm < 1e-8:
+            return np.asarray(0.0)
+        cosine = np.dot(missile_position, target_position) / (missile_norm * target_norm)
+        return np.arccos(np.clip(cosine, -1, 1))
+
+    def _relative_position(self, obj: GuidableObj | MovableObj) -> NDArray:
+        return obj.position - self.reference_planet.position
+
+    def _radial_direction(self, obj: GuidableObj | MovableObj) -> NDArray:
+        relative_position = self._relative_position(obj)
+        radius = np.linalg.norm(relative_position)
+        return relative_position / radius if radius >= 1e-8 else np.zeros_like(relative_position)
+
+    def _altitude(self, obj: GuidableObj | MovableObj) -> float:
+        return float(np.linalg.norm(self._relative_position(obj)) - self.reference_planet.radius)
 
     def local_frame(self, missile: GuidableObj) -> tuple[NDArray, NDArray]:
-        r_hat = missile.pos_norm
-        rt_hat = self.target.pos_norm
+        r_hat = self._radial_direction(missile)
+        rt_hat = self._radial_direction(self.target)
 
         t_hat = np.cross(np.cross(rt_hat, r_hat), r_hat)
         t_norm = np.linalg.norm(t_hat)
@@ -145,7 +167,9 @@ class Guidance(ABC):
     def optimal_gamma(self, missile: GuidableObj, sigma: NDArray) -> NDArray:
         v = np.linalg.norm(missile.velocity)
         gamma = np.arctan(
-            (v**2 - self.reference_planet.mu / np.linalg.norm(missile.position)) / v**2 * np.tan(sigma / 2)
+            (v**2 - self.reference_planet.mu / np.linalg.norm(self._relative_position(missile)))
+            / v**2
+            * np.tan(sigma / 2)
         )
         return gamma
 
@@ -156,7 +180,7 @@ class Guidance(ABC):
         The result is cached so the orientation is determined only on the first call.
         """
         if self._t_hat_sign is None:
-            rt_hat = self.target.pos_norm
+            rt_hat = self._radial_direction(self.target)
             prograde = rt_hat - np.dot(rt_hat, r_hat) * r_hat
             self._t_hat_sign = 1.0 if np.dot(prograde, t_hat) >= 0 else -1.0
         return self._t_hat_sign
@@ -294,7 +318,7 @@ class HoldPosition(Guidance):
         norm = np.linalg.norm(a_required)
         if norm < 1e-8:
             return GuidanceResults(
-                direction=missile.pos_norm,
+                direction=self._radial_direction(missile),
                 state=self.state,
                 magnitude=0.0,
                 next_guidance=self.next_guidance,
@@ -338,7 +362,7 @@ class GravityTurn(Guidance):
         return d / np.linalg.norm(d)
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
-        sigma = self.central_angle(missile, self.target)
+        sigma = self.central_angle(missile, self.target, self.reference_planet)
         gamma = self.optimal_gamma(missile, sigma)
 
         return GuidanceResults(
@@ -397,8 +421,10 @@ class ProportionalNavigation(Guidance):
 
         # Check arming conditions; reset LOS history on the transition.
         if not self._armed:
-            altitude = np.linalg.norm(missile.position) - self.reference_planet.radius
-            surface_range = self.reference_planet.radius * self.central_angle(missile, self.target)
+            altitude = self._altitude(missile)
+            surface_range = self.reference_planet.radius * self.central_angle(
+                missile, self.target, self.reference_planet
+            )
             armed_by_alt = self.activation_altitude_m is not None and altitude <= self.activation_altitude_m
             armed_by_range = self.activation_range_m is not None and surface_range <= self.activation_range_m
             if armed_by_alt or armed_by_range:
@@ -451,8 +477,8 @@ class ProportionalNavigation(Guidance):
         # the missile and the target.  This lets the guidance correct vertical separation
         # (e.g. interceptor at cruise altitude vs low-flying target) in addition to the
         # standard lateral PN correction.  Re-project perpendicular to velocity afterwards.
-        r_hat = missile.position / np.linalg.norm(missile.position)
-        alt_error = np.linalg.norm(self.target.position) - np.linalg.norm(missile.position)
+        r_hat = self._radial_direction(missile)
+        alt_error = self._altitude(self.target) - self._altitude(missile)
         a_cmd += self.altitude_gain * alt_error * r_hat
         a_cmd = a_cmd - np.dot(a_cmd, v_hat) * v_hat
 
@@ -469,7 +495,7 @@ class StraightUp(Guidance):
     """Straight up guidance: the missile always points straight up, along the local vertical."""
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
-        r_hat = missile.position / np.linalg.norm(missile.position)
+        r_hat = self._radial_direction(missile)
         return GuidanceResults(
             direction=r_hat,
             state=self.state,
