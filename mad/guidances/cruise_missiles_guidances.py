@@ -79,7 +79,10 @@ class CruiseWaypointGuidance(Guidance):
         """
 
         r = self.reference_planet.radius + self.config.cruise_altitude_m
-        normals = [wp.pos_norm for wp in self.waypoints]
+        normals = []
+        for waypoint in self.waypoints:
+            relative_position = self._relative_position(waypoint)
+            normals.append(relative_position / np.linalg.norm(relative_position))
 
         # Densify each segment with SLERP-interpolated points at cruise altitude.
         dense_pts: list[NDArray] = []
@@ -99,7 +102,7 @@ class CruiseWaypointGuidance(Guidance):
                     n = n0
                 else:
                     n = (np.sin((1.0 - frac) * sigma) * n0 + np.sin(frac * sigma) * n1) / np.sin(sigma)
-                dense_pts.append(r * n)
+                dense_pts.append(self.reference_planet.position + r * n)
 
         pts = np.array(dense_pts)
 
@@ -173,7 +176,8 @@ class CruiseWaypointGuidance(Guidance):
 
         # Tangential unit vector on the sphere surface pointing toward the lookahead point.
         r_hat, _ = self.local_frame(missile)
-        lookahead_hat = lookahead_pt / np.linalg.norm(lookahead_pt)
+        lookahead_relative = lookahead_pt - self.reference_planet.position
+        lookahead_hat = lookahead_relative / np.linalg.norm(lookahead_relative)
         t_hat = np.cross(np.cross(r_hat, lookahead_hat), r_hat)
         t_norm = np.linalg.norm(t_hat)
         if t_norm > 1e-8:
@@ -185,7 +189,7 @@ class CruiseWaypointGuidance(Guidance):
         # Returns a fractional vector (components are fractions of thrust_acc) so
         # CruiseMissile can apply `thrust_acc * direction` directly without re-normalizing,
         # preserving the absolute radial and tangential acceleration magnitudes.
-        pos_norm = float(np.linalg.norm(missile.position))
+        pos_norm = float(np.linalg.norm(self._relative_position(missile)))
         current_alt = pos_norm - self.reference_planet.radius
         alt_error = self.config.cruise_altitude_m - current_alt
         v_radial = float(np.dot(missile.velocity, r_hat))
@@ -258,7 +262,7 @@ class Chase(Guidance):
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
         # Initialise cruise altitude from the missile's current altitude on the first call.
         # if self._cruise_altitude_m is None:
-        self._cruise_altitude_m = float(np.linalg.norm(missile.position)) - self.reference_planet.radius
+        self._cruise_altitude_m = self._altitude(missile)
 
         los = self.target.position - missile.position
         los_norm = np.linalg.norm(los)
@@ -281,7 +285,7 @@ class Chase(Guidance):
             return GuidanceResults(direction=los / los_norm, state=self.state)
 
         # Cruise phase: altitude-hold + horizontal pursuit.
-        r_hat = missile.pos_norm
+        r_hat = self._radial_direction(missile)
 
         # Horizontal pursuit: project LOS onto the local tangential plane.
         los_hat = los / los_norm
@@ -290,7 +294,7 @@ class Chase(Guidance):
         t_hat = los_tan / t_norm if t_norm > 1e-8 else np.zeros(3)
 
         # Altitude-hold: gravity compensation + critically-damped PD.
-        pos_norm = float(np.linalg.norm(missile.position))
+        pos_norm = float(np.linalg.norm(self._relative_position(missile)))
         current_alt = pos_norm - self.reference_planet.radius
         alt_error = self._cruise_altitude_m - current_alt
         v_radial = float(np.dot(missile.velocity, r_hat))

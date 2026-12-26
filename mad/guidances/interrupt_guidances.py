@@ -22,7 +22,10 @@ def interrupt_at_altitude(interrupts: GuidanceInterrupts, reached_altitude_m: fl
     """Interrupt the current guidance law when missile reaches a certain altitude (m)."""
     if interrupts.missile is None or interrupts.reference_planet is None:
         raise ValueError("Missile and reference planet must be provided for this GuidanceInterrupt.")
-    altitude = np.linalg.norm(interrupts.missile.position) - interrupts.reference_planet.radius
+    altitude = (
+        np.linalg.norm(interrupts.missile.position - interrupts.reference_planet.position)
+        - interrupts.reference_planet.radius
+    )
     return float(altitude) > reached_altitude_m
 
 

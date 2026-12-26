@@ -697,7 +697,11 @@ class Rocket(Body):
         # If no guidance, we continue along the same direction.
         guidance_result = self.guidance_results
         if guidance_result is None:
-            return engine_thrust * self.pos_norm
+            radial = (
+                self.position - self.reference_planet.position if self.reference_planet is not None else self.position
+            )
+            radial_norm = np.linalg.norm(radial)
+            return engine_thrust * radial / radial_norm if radial_norm > 1e-8 else np.zeros_like(self.velocity)
 
         # An idle guidance or a zero direction is a coast: the engine is not firing.
         direction = guidance_result.direction
