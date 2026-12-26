@@ -9,13 +9,13 @@ from mad.configs.physics_cfg import VOXEL_SIZE
 def to_vec3(arr: list | NDArray) -> NDArray:
     if not isinstance(arr, (list, np.ndarray)):
         raise TypeError(f"This vector expected a list or NDarray, got {type(arr)} instead.")
-    if isinstance(arr, list):
-        arr = np.asarray(arr)
+    # Integer input would break the in-place float updates of the integrator. Float arrays are not copied.
+    arr = np.asarray(arr, dtype=float)
 
     if arr.shape[0] >= 3:
         return arr[:3]
 
-    out = np.zeros(3, dtype=arr.dtype)
+    out = np.zeros(3)
     out[: arr.shape[0]] = arr
     return out
 

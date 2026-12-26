@@ -96,15 +96,15 @@ def simulate(
     Returns the central angle covered (rad) until ground impact,
     and the range in kilometers, or (np.nan, np.nan) if the object does not return within MAX_TIME.
     """
-    # Place the missile at (r0, 0, 0); build velocity in the x-y plane.
-    pos = np.array([r0, 0.0, 0.0], dtype=float)
-    r_hat = pos / r0
+    # Place the missile at radius r0 along +x from the planet center; build velocity in the x-y plane.
+    r_hat = np.array([1.0, 0.0, 0.0])
+    pos = planet.position + r0 * r_hat
     t_hat = np.array([0.0, 1.0, 0.0])  # tangential (prograde) direction
 
     vel = v0 * (np.sin(gamma_rad) * r_hat + np.cos(gamma_rad) * t_hat)
 
     obj = projconfig.create(pos, vel)
-    start_pos = obj.position.copy()
+    start_pos = obj.position - planet.position
 
     simulated_object = run_simple_simulation([obj], planet, dt=simconfig.dt, max_time=simconfig.max_time)
 
@@ -116,7 +116,7 @@ def simulate(
         # This means the object did not return to the ground within max_time.
         return np.nan, np.nan
 
-    final_pos = simulated_object[0].position
+    final_pos = simulated_object[0].position - planet.position
 
     cos_a = np.clip(
         np.dot(start_pos, final_pos) / (np.linalg.norm(start_pos) * np.linalg.norm(final_pos)),

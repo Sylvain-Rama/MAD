@@ -231,6 +231,15 @@ class TestBody:
             np.linalg.norm(translated_body.position - translated_planet.position) - translated_planet.radius
         )
 
+    def test_integrate_with_integer_coordinates(self):
+        planet = _make_earth()
+        body = Body(position=np.array([7_000_000, 0, 0]), velocity=[0, 7_000, 0], reference_planet=planet)
+
+        body.integrate(1.0)
+
+        assert body.position[0] < 7_000_000.0
+        assert body.position[1] == pytest.approx(7_000.0)
+
     def test_straight_up_guidance_uses_planet_center(self):
         planet = Planet(
             PlanetConfig(
