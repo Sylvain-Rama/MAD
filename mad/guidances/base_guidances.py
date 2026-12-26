@@ -13,6 +13,7 @@ It is for the user to decide whether to use a single guidance law or a sequence 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 from enum import Enum
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, Protocol, cast
@@ -125,6 +126,14 @@ class Guidance(ABC):
             t=self.t,
             travelled_distance_m=self.travelled_distance,
         )  # Optional guidance interrupt objects that can be used to switch to the next guidance law.
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "Guidance":
+        """Copy the guidance state, but keep pointing at the same target object, so that it can be tracked."""
+        clone = self.__class__.__new__(self.__class__)
+        memo[id(self)] = clone
+        memo[id(self.target)] = self.target
+        clone.__dict__.update(deepcopy(self.__dict__, memo))
+        return clone
 
     @staticmethod
     def central_angle(missile: GuidableObj, target: MovableObj, reference_planet: Planet | None = None) -> NDArray:

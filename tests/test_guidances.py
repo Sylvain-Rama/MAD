@@ -1,5 +1,6 @@
-"""Tests for mad.guidances — results must not depend on where the planet is placed."""
+"""Tests for mad.guidances — target tracking, and results must not depend on where the planet is placed."""
 
+from copy import deepcopy
 from functools import partial
 
 import numpy as np
@@ -12,19 +13,24 @@ from mad.guidances import (
     CosinePitchProgram,
     CruiseGuidanceConfig,
     CruiseWaypointGuidance,
+    GuidanceManager,
     HoldPosition,
+    NoGuidanceNoThrust,
     OrbitalInjectionGuidance,
     OrbitalInsertion,
     PitchRollManoeuver,
     ProportionalNavigation,
     PurePursuitGuidance,
     RCSGuidance,
+    StraightUp,
     TabulatedBallistic,
 )
 from mad.guidances.base_guidances import GravityTurn
 from mad.guidances.interrupt_guidances import interrupt_at_altitude
 from mad.objs.base import MovableObj
+from mad.objs.cruise_missiles import CruiseMissile, CruiseMissileConfig
 from mad.objs.planets import Planet, PlanetConfig
+from mad.simulation import Simulation
 
 OFFSET = np.array([7_000_000.0, -3_000_000.0, 5_000_000.0])
 RADIUS = EARTH_SETTINGS["radius"]
@@ -85,6 +91,35 @@ def _fly(factory, offset):
     first = guidance.get_guidance(missile, 0.0)
     missile.position += missile.velocity
     return first, guidance.get_guidance(missile, 1.0)
+
+
+def test_copied_guidance_keeps_the_same_target():
+    planet = Planet(PlanetConfig(**EARTH_SETTINGS))
+    target = _surface_point(planet, 0.2)
+    manager = GuidanceManager([StraightUp(planet, target), Chase(planet, target)])
+
+    copied = deepcopy(manager)
+
+    assert copied.target is target
+    for original, law in zip(manager.guidances, copied.guidances):
+        assert law is not original
+        assert law.target is target
+
+
+def test_interceptor_destroys_the_flying_target():
+    planet = Planet(PlanetConfig(**EARTH_SETTINGS))
+    position = (planet.radius + 1_000.0) * UP
+    victim_config = CruiseMissileConfig(mass=1000.0, ref_radius=0.25, Cd=0.5, guidance=NoGuidanceNoThrust(planet, None))
+    victim = CruiseMissile(victim_config, position, velocity=200.0 * NORTH_EAST, reference_planet=planet)
+    chaser_config = CruiseMissileConfig(
+        mass=450.0, ref_radius=0.1, Cd=0.5, guidance=Chase(planet, victim), thrust_acc=300.0
+    )
+    chaser = CruiseMissile(chaser_config, position - 500.0 * NORTH_EAST, reference_planet=planet)
+
+    Simulation(max_time=20.0, dt=0.1, planet=planet).run([chaser, victim])
+
+    assert not victim.active
+    assert not chaser.active
 
 
 @pytest.mark.parametrize("factory", GUIDANCES.values(), ids=GUIDANCES.keys())
