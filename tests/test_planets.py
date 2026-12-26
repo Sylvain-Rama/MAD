@@ -89,6 +89,13 @@ class TestOrbitalProperties:
         # Earth surface gravity ≈ 9.81 m/s²
         assert abs(earth.gravity_at_surface) == pytest.approx(9.81, abs=0.1)
 
+    def test_gravity_at_surface_for_translated_planet(self):
+        cfg = dict(EARTH_SETTINGS)
+        cfg["position"] = [1_000_000.0, -2_000_000.0, 3_000_000.0]
+        planet = Planet(PlanetConfig(**cfg))
+
+        assert planet.gravity_at_surface == pytest.approx(9.81, abs=0.1)
+
 
 # ---------------------------------------------------------------------------
 # gravity()
@@ -186,6 +193,16 @@ class TestSurfaceDistance:
         p2 = point_at_planet_surface_distance(earth, p1, distance_km=1000.0)
         assert earth.surface_distance(p1, p2) == pytest.approx(earth.surface_distance(p2, p1), rel=1e-9)
 
+    def test_surface_distance_for_translated_planet(self):
+        cfg = dict(EARTH_SETTINGS)
+        cfg["position"] = [1_000_000.0, -2_000_000.0, 3_000_000.0]
+        planet = Planet(PlanetConfig(**cfg))
+        p1 = random_point_at_planet_surface(planet, altitude=0, dims=3)
+        p2 = point_at_planet_surface_distance(planet, p1, distance_km=1000.0, altitude=0, dims=3)
+
+        assert np.linalg.norm(p1.position - planet.position) == pytest.approx(planet.radius)
+        assert planet.surface_distance(p1, p2) == pytest.approx(1_000_000.0, rel=1e-6)
+
 
 # ---------------------------------------------------------------------------
 # point_at_distance()
@@ -210,3 +227,15 @@ class TestPointCreation:
         p2 = point_at_planet_surface_distance(earth, p1, distance_km=distance_km)
         actual_km = earth.surface_distance(p1, p2) / 1000.0
         assert actual_km == pytest.approx(distance_km, rel=1e-6)
+
+    def test_2d_points_preserve_translated_planet_center(self):
+        cfg = dict(EARTH_SETTINGS)
+        cfg["position"] = [1_000_000.0, -2_000_000.0, 3_000_000.0]
+        planet = Planet(PlanetConfig(**cfg))
+        p1 = random_point_at_planet_surface(planet, altitude=0, dims=2)
+        p2 = point_at_planet_surface_distance(planet, p1, distance_km=1000.0, altitude=0, dims=2)
+
+        assert p1.position[2] == pytest.approx(planet.position[2])
+        assert p2.position[2] == pytest.approx(planet.position[2])
+        assert np.linalg.norm(p1.position - planet.position) == pytest.approx(planet.radius)
+        assert planet.surface_distance(p1, p2) == pytest.approx(1_000_000.0, rel=1e-6)

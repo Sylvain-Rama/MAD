@@ -38,6 +38,7 @@ class HistoryCollector:
         self.fields = list(fields)
         self._data: dict[str, dict[str, list]] = {}
         self._names: dict[str, str] = {}  # _id -> name
+        self._reference_planets: dict[str, Planet | None] = {}
 
     def _columns_for(self, field: str) -> list[str]:
         return [field]
@@ -51,6 +52,7 @@ class HistoryCollector:
             if key not in self._data:
                 self._data[key] = {col: [] for f in self.fields for col in self._columns_for(f)}
                 self._names[key] = obj.name
+                self._reference_planets[key] = getattr(obj, "reference_planet", None)
             entry = self._data[key]
             for f in self.fields:
                 if f == "t":
@@ -71,7 +73,8 @@ class HistoryCollector:
         """Build a deduplicated DataFrame from a HistoryCollector.
 
         Columns: ``t``, ``name``, ``_id``, ``position`` ([x, y, z]), ``velocity`` ([x, y, z]),
-        ``posx``, ``posz``, ``speed`` (m/s), ``gamma`` (rad, ``None`` when unavailable).
+        ``posx``, ``posz``, ``speed`` (m/s), ``altitude`` (m above the reference planet when set),
+        ``gamma`` (rad, ``None`` when unavailable).
         Rows are deduplicated on (``_id``, ``t``).
         """
         if not self._data:
@@ -87,7 +90,12 @@ class HistoryCollector:
             for i, (t, pos, vel) in enumerate(zip(times, positions, velocities)):
                 pos_arr = np.asarray(pos)
                 vel_arr = np.asarray(vel)
-                r = float(np.linalg.norm(pos_arr))
+                planet = self._reference_planets.get(_id)
+                altitude = (
+                    float(np.linalg.norm(pos_arr - planet.position) - planet.radius)
+                    if planet is not None
+                    else float(np.linalg.norm(pos_arr))
+                )
                 speed = float(np.linalg.norm(vel_arr))
                 records.append(
                     {
@@ -99,7 +107,7 @@ class HistoryCollector:
                         "posx": float(pos_arr[0]),
                         "posz": float(pos_arr[1]),
                         "speed": speed,
-                        "altitude": r,
+                        "altitude": altitude,
                         "gamma": gammas[i] if i < len(gammas) else None,
                     }
                 )
@@ -146,8 +154,10 @@ class Simulation:
             gravity_bodies = {obj.reference_planet for obj in active_objs if obj.reference_planet is not None}
         if not gravity_bodies:
             raise ValueError("Simulation requires gravity bodies or objects with reference planets.")
+        default_reference_planet = next(iter(gravity_bodies)) if len(gravity_bodies) == 1 else None
         for obj in active_objs:
-            obj.bind_environment(reference_planet=reference_planet, gravity_bodies=gravity_bodies)
+            obj_reference_planet = reference_planet or obj.reference_planet or default_reference_planet
+            obj.bind_environment(reference_planet=obj_reference_planet, gravity_bodies=gravity_bodies)
         t = 0.0
         start = time()
         logger["Simulation"].info(f"{t:<.2f}s - Starting simulation.")
@@ -172,7 +182,8 @@ class Simulation:
                 )
 
                 for obj in new_objects:
-                    obj.bind_environment(reference_planet=reference_planet, gravity_bodies=gravity_bodies)
+                    obj_reference_planet = reference_planet or obj.reference_planet or default_reference_planet
+                    obj.bind_environment(reference_planet=obj_reference_planet, gravity_bodies=gravity_bodies)
 
                 active_objs.extend(new_objects)
 

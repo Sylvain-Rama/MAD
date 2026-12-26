@@ -49,10 +49,10 @@ class TabulatedBallistic(Guidance):
         r_hat, t_hat = self.local_frame(missile)
         sign = self._resolve_t_hat_sign(r_hat, t_hat)
 
-        sigma = self.central_angle(missile, self.target)
+        sigma = self.central_angle(missile, self.target, self.reference_planet)
         range_to_target = self.reference_planet.radius * sigma
 
-        altitude = np.linalg.norm(missile.position) - self.reference_planet.radius
+        altitude = self._altitude(missile)
         velocity = np.linalg.norm(missile.velocity)
 
         # Convert missile gamma to the table's prograde convention using the detected sign.

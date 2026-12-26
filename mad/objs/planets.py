@@ -46,12 +46,10 @@ class Planet(MovableObj):
 
     @property
     def gravity_at_surface(self):
-        surface_pos = np.zeros_like(self.position)
-        surface_pos[0] = self.radius
+        surface_pos = self.position.copy()
+        surface_pos[0] += self.radius
         surf_obj = MovableObj(position=surface_pos)
-
-        # We take the first element as this is where distance = planet.radius.
-        return np.linalg.norm(self.gravity(surf_obj)[0])
+        return np.linalg.norm(self.gravity(surf_obj))
 
     def __repr__(self):
         return (
@@ -86,10 +84,16 @@ class Planet(MovableObj):
 
     def surface_distance(self, obj1: MovableObj, obj2: MovableObj) -> float:
         # Will give the linear distance (m) between 2 objects placed at the surface.
-        norm1 = np.linalg.norm(obj1.position)
-        norm2 = np.linalg.norm(obj2.position)
+        relative_pos1 = obj1.position - self.position
+        relative_pos2 = obj2.position - self.position
+        norm1 = np.linalg.norm(relative_pos1)
+        norm2 = np.linalg.norm(relative_pos2)
+        if norm1 == 0.0 or norm2 == 0.0:
+            if obj1 == self or obj2 == self:
+                return 0.0
+            raise ValueError("Surface distance is undefined for an object at the planet center.")
 
-        cos_angle = np.dot(obj1.position, obj2.position) / (norm1 * norm2)
+        cos_angle = np.dot(relative_pos1, relative_pos2) / (norm1 * norm2)
 
         angle = np.arccos(np.clip(cos_angle, -1, 1))
 

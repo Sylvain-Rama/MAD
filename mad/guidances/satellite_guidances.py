@@ -75,8 +75,8 @@ class CosinePitchProgram(_ProgradeTrackingGuidance):
         self.turn_end_altitude_m = turn_end_altitude_m
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
-        r_hat = missile.pos_norm
-        altitude = np.linalg.norm(missile.position) - self.reference_planet.radius
+        r_hat = self._radial_direction(missile)
+        altitude = self._altitude(missile)
         t_hat = self._resolve_t_hat(missile, r_hat)
 
         turn_range = self.turn_end_altitude_m - self.min_turn_altitude_m
@@ -124,8 +124,8 @@ class OrbitalInsertion(_ProgradeTrackingGuidance):
             self._v_target = float(np.sqrt(self.reference_planet.mu / self.perigee_radius_m))
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
-        r_hat = missile.pos_norm
-        altitude = np.linalg.norm(missile.position) - self.reference_planet.radius
+        r_hat = self._radial_direction(missile)
+        altitude = self._altitude(missile)
         t_hat = self._resolve_t_hat(missile, r_hat)
         v_horiz_mag = abs(np.dot(missile.velocity, t_hat))
 
@@ -237,7 +237,7 @@ class OrbitalInjectionGuidance(Guidance):
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
         position = missile.position - self.reference_planet.position
-        position_norm = np.linalg.norm(position)
+        position_norm = float(np.linalg.norm(position))
         if position_norm <= self.reference_planet.radius:
             raise ValueError("missile must be outside the reference planet")
 
@@ -311,8 +311,9 @@ class CircularOrbitAscent(_ProgradeTrackingGuidance):
 
     def _compute_guidance(self, missile: GuidableObj, t: float = 0.0) -> GuidanceResults:
         mu = self.reference_planet.mu
-        radius = float(np.linalg.norm(missile.position))
-        r_hat = missile.position / radius
+        relative_position = self._relative_position(missile)
+        radius = float(np.linalg.norm(relative_position))
+        r_hat = relative_position / radius
         altitude = radius - self.reference_planet.radius
         t_hat = self._resolve_t_hat(missile, r_hat)
         radial_speed = float(np.dot(missile.velocity, r_hat))

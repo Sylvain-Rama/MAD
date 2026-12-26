@@ -180,3 +180,23 @@ class TestProjectileIntegration:
 
         ef = mech_energy(proj)
         assert abs(ef - e0) / abs(e0) < 5e-4  # < 0.05% drift
+
+
+# ---------------------------------------------------------------------------
+# Ballistic table generator
+# ---------------------------------------------------------------------------
+
+
+def test_tabulated_range_does_not_depend_on_planet_position(earth):
+    from mad.scripts.ranges_cfgs import SimParameters
+    from mad.scripts.tabulate_ballistic_range import simulate
+    from mad.utils.logger import configure_logger
+
+    configure_logger()  # Importing the script silences all other log sources.
+    translated = Planet(PlanetConfig(**{**EARTH_SETTINGS, "position": [7_000_000.0, -3_000_000.0, 5_000_000.0]}))
+    projectile = ProjectileConfig(name="Rock", mass=1.0, ref_radius=0.0)
+    simconfig = SimParameters(np.array([]), np.array([]), np.array([]), dt=0.5, max_time=2_000.0)
+
+    args = (projectile, simconfig, earth.radius + 100_000.0, 3_000.0, np.radians(45.0))
+
+    np.testing.assert_allclose(simulate(translated, *args), simulate(earth, *args), rtol=1e-8)

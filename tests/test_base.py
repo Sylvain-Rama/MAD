@@ -8,6 +8,7 @@ from mad.objs.projectiles import Projectile, ProjectileConfig
 from mad.guidances.base_guidances import NoGuidance
 from mad.simulation import Simulation
 from mad.configs.planets_cfg import EARTH_SETTINGS
+from mad.guidances.base_guidances import StraightUp
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -204,6 +205,57 @@ class TestBody:
         assert moon_body.reference_planet is moon
         assert earth_body.gravity_bodies == {earth, moon}
         assert moon_body.gravity_bodies == {earth, moon}
+
+    def test_simulation_is_translation_invariant_and_records_planet_altitude(self):
+        cfg = dict(EARTH_SETTINGS)
+        cfg["rho0"] = 0.0
+        origin_planet = Planet(PlanetConfig(**cfg))
+        translated_cfg = dict(cfg)
+        translated_cfg["position"] = [1_000_000.0, -2_000_000.0, 3_000_000.0]
+        translated_planet = Planet(PlanetConfig(**translated_cfg))
+        relative_position = np.array([origin_planet.radius + 1000.0, 0.0, 0.0])
+        origin_body = Body(position=relative_position, area=0.0)
+        translated_body = Body(position=translated_planet.position + relative_position, area=0.0)
+
+        origin_sim = Simulation(max_time=0.2, dt=0.1, planet=origin_planet)
+        translated_sim = Simulation(max_time=0.2, dt=0.1, gravity_bodies={translated_planet})
+        origin_sim.run([origin_body])
+        translated_sim.run([translated_body])
+
+        np.testing.assert_allclose(
+            translated_body.position - translated_planet.position, origin_body.position, rtol=1e-10, atol=1e-6
+        )
+        np.testing.assert_allclose(translated_body.velocity, origin_body.velocity, rtol=1e-10, atol=1e-10)
+        assert translated_body.reference_planet is translated_planet
+        assert translated_sim.results["altitude"].iloc[-1] == pytest.approx(
+            np.linalg.norm(translated_body.position - translated_planet.position) - translated_planet.radius
+        )
+
+    def test_integrate_with_integer_coordinates(self):
+        planet = _make_earth()
+        body = Body(position=np.array([7_000_000, 0, 0]), velocity=[0, 7_000, 0], reference_planet=planet)
+
+        body.integrate(1.0)
+
+        assert body.position[0] < 7_000_000.0
+        assert body.position[1] == pytest.approx(7_000.0)
+
+    def test_straight_up_guidance_uses_planet_center(self):
+        planet = Planet(
+            PlanetConfig(
+                position=[1_000_000.0, -2_000_000.0, 3_000_000.0],
+                radius=1000.0,
+                mass=1e12,
+                rho0=0.0,
+            )
+        )
+        missile = Body(position=planet.position + [planet.radius + 100.0, 0.0, 0.0])
+        target = MovableObj(position=planet.position + [0.0, planet.radius, 0.0])
+        guidance = StraightUp(planet, target)
+
+        result = guidance.get_guidance(missile)
+
+        np.testing.assert_allclose(result.direction, [1.0, 0.0, 0.0])
 
 
 # ---------------------------------------------------------------------------
